@@ -1,0 +1,214 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "valkey.fullname" . }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  serviceName: {{ include "valkey.fullname" . }}
+  selector:
+    matchLabels:
+      valkey/component: valkey
+      {{- include "valkey.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/initscripts.yaml") . | sha256sum }}
+      {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        valkey/component: valkey
+        {{- include "valkey.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "valkey.serviceAccountName" . }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: {{ .Chart.Name }}-init
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "valkey.imageInit" . }}
+          command: [ "sh" ]
+          args:
+            - "/init/init.sh"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: POD_INDEX
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['apps.kubernetes.io/pod-index']
+          {{- if .Values.security.enabled }}
+            - name: VALKEY_PASS
+              valueFrom:
+                secretKeyRef:
+                  {{- if .Values.security.existingSecret }}
+                  name: {{ .Values.security.existingSecret }}
+                  key: {{ .Values.security.passwordKey }}
+                  {{- else }}
+                  name: {{ include "valkey.fullname" . }}-creds
+                  key: password
+                  {{- end }}
+          {{- end }}
+          {{- with .Values.resourcesInit }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: init
+              mountPath: /init
+      containers:
+        - name: {{ .Chart.Name }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "valkey.image" . }}
+          command: [ "valkey-server" ]
+          args:
+            - "/config/valkey.conf"
+          {{- if .Values.tls.enabled }}
+            - "--port"
+            - "0"
+            - "--tls-port"
+            - "{{ .Values.service.port }}"
+          {{- else }}
+            - "--port"
+            - "{{ .Values.service.port }}"
+          {{- end }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: valkey
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          livenessProbe:
+          {{- include "valkey.livenessProbe" . | nindent 12 }}
+          readinessProbe:
+          {{- include "valkey.readinessProbe" . | nindent 12 }}
+          startupProbe:
+          {{- include "valkey.startupProbe" . | nindent 12 }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /config
+              readOnly: true
+          {{- if .Values.tls.enabled }}
+            - name: cert
+              mountPath: /cert/tls.crt
+              subPath: tls.crt
+              readOnly: true
+            - name: cert
+              mountPath: /cert/tls.key
+              subPath: tls.key
+              readOnly: true
+            - name: certca
+              mountPath: /cert/ca.crt
+              subPath: ca.crt
+              readOnly: true
+          {{- end }}
+          {{- with .Values.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: config
+          emptyDir:
+            sizeLimit: 10Mi
+        - name: init
+          configMap:
+            name: {{ include "valkey.fullname" . }}-init-scripts
+            defaultMode: 0440
+      {{- if .Values.persistence.enabled }}
+      {{- if eq .Values.persistence.mode "pvc" }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "valkey.fullname" . }}-data
+      {{- end }}
+      {{- else }}
+        - name: data
+          emptyDir: {}
+      {{- end }}
+      {{- if .Values.tls.enabled }}
+        - name: cert
+          secret:
+          {{- if .Values.tls.existingSecret }}
+            secretName: {{ .Values.tls.existingSecret }}
+            items:
+              - key: {{ .Values.tls.secretCrtKey }}
+                path: tls.crt
+              - key: {{ .Values.tls.secretKeyKey }}
+                path: tls.key
+          {{- else }}
+            secretName: {{ include "valkey.fullname" . }}-cert
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+          {{- end }}
+        - name: certca
+          secret:
+          {{- if .Values.tls.ca.existingSecret }}
+            secretName: {{ .Values.tls.ca.existingSecret }}
+            items:
+              - key: {{ .Values.tls.ca.secretCaCrtKey }}
+                path: ca.crt
+          {{- else }}
+            #TODO Add support for trust-manager
+          {{- end }}
+      {{- end }}
+      {{- with .Values.volumes }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if .Values.persistence.enabled }}
+  {{- if eq .Values.persistence.mode "template" }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "valkey.labels" . | nindent 10 }}
+      spec:
+        accessModes:
+        {{- with .Values.persistence.accessModes }}
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- if (eq "-" .Values.persistence.storageClass) }}
+        storageClassName: ""
+        {{- else }}
+        storageClassName: "{{ .Values.persistence.storageClass }}"
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
+  {{- end }}
+  {{- end }}

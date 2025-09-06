@@ -1,0 +1,22 @@
+{{ if .Values.sentinel.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "valkey.fullname" . }}-sentinel
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.sentinel.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: valkey
+      protocol: TCP
+      name: valkey
+    - port: {{ .Values.sentinel.service.port }}
+      targetPort: sentinel
+      protocol: TCP
+      name: sentinel
+  selector:
+    valkey/component: sentinel
+    {{- include "valkey.selectorLabels" . | nindent 4 }}
+{{- end }}

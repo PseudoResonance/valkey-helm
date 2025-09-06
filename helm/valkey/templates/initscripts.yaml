@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "valkey.fullname" . }}-init-scripts
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+data:
+  init.sh: |-
+    #!/usr/bin/env sh
+
+    cd "$(dirname "$0")"
+
+    # Default config paths
+    VALKEY_CONFIG=${VALKEY_CONFIG_PATH:-/config/valkey.conf}
+
+    {
+      if [ $POD_INDEX -ne 0 ]; then
+        echo "replicaof {{ include "valkey.fullname" . }}-0.{{ include "valkey.fullname" . }} {{ .Values.service.port }}"
+      fi
+{{- if .Values.tls.enabled }}
+      echo "tls-cert-file /cert/tls.crt"
+      echo "tls-key-file /cert/tls.key"
+      echo "tls-ca-cert-file /cert/ca.crt"
+      echo "tls-auth-clients {{ .Values.tls.clientAuth }}"
+      echo "tls-replication yes"
+{{- end }}
+      echo "protected-mode no"
+      echo "bind * -::*"
+      echo "dir /data"
+{{- if .Values.security.enabled }}
+      echo "requirepass \"${VALKEY_PASS}\""
+      echo "primaryauth \"${VALKEY_PASS}\""
+{{- end }}
+    } >>"${VALKEY_CONFIG}"
+
+    if [ -f extra.conf ]; then
+      cat extra.conf >>"${VALKEY_CONFIG}"
+    fi
+{{- if .Values.config }}
+  extra.conf: |-
+    {{- .Values.config | nindent 4}}
+{{- end }}

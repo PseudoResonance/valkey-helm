@@ -1,0 +1,21 @@
+security:
+  enabled: true
+
+persistence:
+  enabled: true
+  storageClass: ""
+
+sentinel:
+  enabled: true
+  replicaCount: 3
+  quorumCount: 2
+  persistence:
+    enabled: true
+    storageClass: ""
+
+tls:
+  enabled: false
+  dnsNames:
+    - valkey.cluster
+  ca:
+    existingSecret: "valkey-ca-cert"

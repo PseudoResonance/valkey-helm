@@ -1,0 +1,75 @@
+{{ if .Values.sentinel.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "valkey.fullname" . }}-sentinel-init-scripts
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+data:
+  init.sh: |-
+    #!/usr/bin/env sh
+
+    cd "$(dirname "$0")"
+
+    # Default config paths
+    VALKEY_CONFIG=${VALKEY_CONFIG_PATH:-/config/valkey.conf}
+    VALKEY_PERSISTENT_CONFIG=${VALKEY_PERSISTENT_CONFIG_PATH:-/data/valkey.conf}
+    GROUP_PERSIST_FILE=/data/groupname.txt
+
+    if [ -f $GROUP_PERSIST_FILE ]; then
+      if [ $(cat $GROUP_PERSIST_FILE) -ne "{{ .Values.sentinel.name }}" ]; then
+        echo "Resetting config as sentinel group name has changed!"
+        rm $VALKEY_PERSISTENT_CONFIG
+      fi
+    fi
+
+    echo "{{ .Values.sentinel.name }}" >$GROUP_PERSIST_FILE
+
+    if [ ! -f $VALKEY_PERSISTENT_CONFIG ]; then
+      {
+        echo "include ${VALKEY_CONFIG}"
+      } >>"${VALKEY_PERSISTENT_CONFIG}"
+    else
+      # Clear some persisted values so that they can be loaded from the fresh config
+      sed -i '/requirepass .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/primaryauth .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/tls-cert-file .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/tls-key-file .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/tls-ca-cert-file .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/tls-auth-clients .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/tls-replication .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/sentinel monitor .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/sentinel down-after-milliseconds .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/sentinel failover-timeout .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+      sed -i '/sentinel parallel-syncs .*/d' "${VALKEY_PERSISTENT_CONFIG}"
+    fi
+
+    {
+      echo "sentinel resolve-hostnames yes"
+      echo "sentinel monitor {{ .Values.sentinel.name }} {{ include "valkey.fullname" . }}-${POD_INDEX}.{{ include "valkey.fullname" . }} 6379 {{ .Values.sentinel.quorumCount }}"
+      echo "sentinel down-after-milliseconds {{ .Values.sentinel.name }} {{ .Values.sentinel.downAfterMilliseconds }}"
+      echo "sentinel failover-timeout {{ .Values.sentinel.name }} {{ .Values.sentinel.failoverTimeout }}"
+      echo "sentinel parallel-syncs {{ .Values.sentinel.name }} {{ .Values.sentinel.parallelSyncs }}"
+{{- if .Values.tls.enabled }}
+      echo "tls-cert-file /cert/tls.crt"
+      echo "tls-key-file /cert/tls.key"
+      echo "tls-ca-cert-file /cert/ca.crt"
+      echo "tls-auth-clients {{ .Values.tls.clientAuth }}"
+      echo "tls-replication yes"
+{{- end }}
+      echo "protected-mode no"
+      echo "bind * -::*"
+      echo "dir /data"
+{{- if .Values.security.enabled }}
+      echo "requirepass \"${VALKEY_PASS}\""
+{{- end }}
+    } >>"${VALKEY_CONFIG}"
+
+    if [ -f extra.conf ]; then
+      cat extra.conf >>"${VALKEY_CONFIG}"
+    fi
+{{- if .Values.config }}
+  extra.conf: |-
+    {{- .Values.sentinel.config | nindent 4}}
+{{- end }}
+{{- end }}

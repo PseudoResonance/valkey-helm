@@ -1,0 +1,12 @@
+security:
+  enabled: true
+
+persistence:
+  enabled: true
+
+tls:
+  enabled: false
+  dnsNames:
+    - valkey.cluster
+  ca:
+    existingSecret: "valkey-ca-cert"

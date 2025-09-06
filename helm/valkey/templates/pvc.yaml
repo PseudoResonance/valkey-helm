@@ -1,0 +1,37 @@
+{{ if .Values.persistence.enabled -}}
+{{- if eq .Values.persistence.mode "pvc" }}
+{{- if gt (.Values.sentinel.replicaCount | int) 1 }}
+{{- fail "Persistence mode 'pvc' can only be used with a replica count of 1" }}
+{{- end }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "valkey.fullname" . }}-sentinel-data
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+spec:
+  accessModes:
+  {{- with .Values.persistence.accessModes }}
+  {{- toYaml . | nindent 4 }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+  {{- if .Values.persistence.storageClass }}
+  {{- if (eq "-" .Values.persistence.storageClass) }}
+  storageClassName: ""
+  {{- else }}
+  storageClassName: "{{ .Values.persistence.storageClass }}"
+  {{- end }}
+  {{- end }}
+  {{- if .Values.persistence.volumeName }}
+  volumeName: {{ .Values.persistence.volumeName }}
+  {{- end }}
+{{- else if eq .Values.persistence.mode "template" }}
+{{- /*
+No PVCs for tempalte type
+*/}}
+{{- else }}
+{{- fail (print "Invalid persistence mode: '" .Values.persistence.mode "'") }}
+{{- end }}
+{{- end }}
